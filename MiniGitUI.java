@@ -3,6 +3,8 @@ import javax.swing.tree.*;
 import java.awt.*;
 import java.awt.event.*;
 import java.io.*;
+import java.util.HashMap;
+import java.util.Map;
 
 public class MiniGitUI extends JFrame {
 
@@ -22,13 +24,16 @@ public class MiniGitUI extends JFrame {
 
     private JTree fileTree;
     private DefaultTreeModel treeModel;
-    private JTextArea editor;
-    private File currentFile = null;
+
+    // 🔥 Tab system
+    private JTabbedPane tabbedPane;
+    private JPanel defaultPanel;
+    private Map<String, JTextArea> openEditors = new HashMap<>();
 
     public MiniGitUI() {
 
         setTitle("MiniGit Editor");
-        setSize(1000, 600);
+        setSize(1100, 650);
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
 
@@ -68,19 +73,35 @@ public class MiniGitUI extends JFrame {
             }
         });
 
-        editor = new JTextArea();
+        // 🔥 Tab system
+        tabbedPane = new JTabbedPane();
+
+        defaultPanel = new JPanel(new BorderLayout());
+        JLabel welcomeLabel = new JLabel("Welcome to MiniGit", SwingConstants.CENTER);
+        welcomeLabel.setFont(new Font("Arial", Font.BOLD, 24));
+        defaultPanel.add(welcomeLabel, BorderLayout.CENTER);
+
+        tabbedPane.add("Welcome", defaultPanel);
 
         JSplitPane splitPane = new JSplitPane(
                 JSplitPane.HORIZONTAL_SPLIT,
                 new JScrollPane(fileTree),
-                new JScrollPane(editor)
+                tabbedPane
         );
         splitPane.setDividerLocation(300);
 
+        // Toolbar
         JToolBar toolBar = new JToolBar();
-        JButton newFileBtn = new JButton("New File");
-        JButton newFolderBtn = new JButton("New Folder");
-        JButton saveBtn = new JButton("Save");
+        toolBar.setFloatable(false);
+        toolBar.setBorder(BorderFactory.createEmptyBorder(5,5,5,5));
+
+        JButton newFileBtn = new JButton("📄 New File");
+        JButton newFolderBtn = new JButton("📁 New Folder");
+        JButton saveBtn = new JButton("💾 Save");
+
+        newFileBtn.setFocusPainted(false);
+        newFolderBtn.setFocusPainted(false);
+        saveBtn.setFocusPainted(false);
 
         toolBar.add(newFileBtn);
         toolBar.add(newFolderBtn);
@@ -95,7 +116,6 @@ public class MiniGitUI extends JFrame {
 
         fileTree.addTreeSelectionListener(e -> openFile());
 
-        // 🔥 Right Click Menu
         addContextMenu();
 
         setVisible(true);
@@ -166,7 +186,7 @@ public class MiniGitUI extends JFrame {
         DefaultMutableTreeNode selectedNode =
                 (DefaultMutableTreeNode) fileTree.getLastSelectedPathComponent();
 
-        if (selectedNode == null || selectedNode.getParent() == null) return; // root
+        if (selectedNode == null || selectedNode.getParent() == null) return;
 
         FileNode node = (FileNode) selectedNode.getUserObject();
 
@@ -197,11 +217,10 @@ public class MiniGitUI extends JFrame {
                 (DefaultMutableTreeNode) fileTree.getLastSelectedPathComponent();
 
         if (selectedNode == null || selectedNode.getParent() == null)
-            return; // Prevent deleting root
+            return;
 
         FileNode node = (FileNode) selectedNode.getUserObject();
 
-        // 🔥 If folder and not empty → special warning
         if (node.isFolder && selectedNode.getChildCount() > 0) {
 
             int confirm = JOptionPane.showConfirmDialog(
@@ -215,13 +234,10 @@ public class MiniGitUI extends JFrame {
 
             if (confirm == JOptionPane.YES_OPTION) {
                 treeModel.removeNodeFromParent(selectedNode);
-                editor.setText("");
-                currentFile = null;
             }
-            
+
         } else {
 
-            // Normal file or empty folder
             int confirm = JOptionPane.showConfirmDialog(
                     this,
                     "Are you sure you want to delete?",
@@ -231,8 +247,6 @@ public class MiniGitUI extends JFrame {
 
             if (confirm == JOptionPane.YES_OPTION) {
                 treeModel.removeNodeFromParent(selectedNode);
-                editor.setText("");
-                currentFile = null;
             }
         }
     }
@@ -266,7 +280,7 @@ public class MiniGitUI extends JFrame {
         });
     }
 
-    // 🔥 Open File
+    // 🔥 Open File in Tab
     private void openFile() {
 
         DefaultMutableTreeNode selectedNode =
@@ -276,35 +290,107 @@ public class MiniGitUI extends JFrame {
 
         FileNode node = (FileNode) selectedNode.getUserObject();
 
-        if (node.isFolder) {
-            editor.setText("");
-            currentFile = null;
+        if (node.isFolder) return;
+
+        String fileName = node.name;
+
+        if (openEditors.containsKey(fileName)) {
+            int index = tabbedPane.indexOfTab(fileName);
+            tabbedPane.setSelectedIndex(index);
             return;
         }
 
-        editor.setText("");
-        currentFile = new File(node.name);
+        if (tabbedPane.getTabCount() == 1 &&
+                tabbedPane.getTitleAt(0).equals("Welcome")) {
+            tabbedPane.remove(0);
+        }
+
+        JTextArea editor = new JTextArea();
+        // editor.setFont(new Font("Consolas", Font.PLAIN, 14));
+        // editor.setCaretColor(Color.WHITE);
+        // editor.setBackground(new Color(30, 30, 30));
+        // editor.setForeground(Color.WHITE);
+
+        JScrollPane scrollPane = new JScrollPane(editor);
+
+        File file = new File(fileName);
 
         try {
-            if (currentFile.exists()) {
-                BufferedReader reader = new BufferedReader(new FileReader(currentFile));
+            if (file.exists()) {
+                BufferedReader reader = new BufferedReader(new FileReader(file));
                 editor.read(reader, null);
                 reader.close();
             }
         } catch (Exception ex) {
             ex.printStackTrace();
         }
+
+        tabbedPane.addTab(fileName, scrollPane);
+        int index = tabbedPane.indexOfComponent(scrollPane);
+
+        tabbedPane.setTabComponentAt(index,
+                createClosableTab(fileName, scrollPane));
+
+        tabbedPane.setSelectedComponent(scrollPane);
+
+        openEditors.put(fileName, editor);
     }
 
+    // 🔥 Closable Tab
+    private JPanel createClosableTab(String title, Component component) {
+
+        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
+        panel.setOpaque(false);
+
+        JLabel label = new JLabel(title);
+        JButton closeButton = new JButton("✖");
+        closeButton.setBorderPainted(false);
+        closeButton.setContentAreaFilled(false);
+        closeButton.setFocusPainted(false);
+        closeButton.setForeground(Color.RED);
+        closeButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
+
+        closeButton.setMargin(new Insets(0, 5, 0, 5));
+        closeButton.setBorder(null);
+
+        closeButton.addActionListener(e -> {
+
+            int index = tabbedPane.indexOfComponent(component);
+
+            if (index != -1) {
+                tabbedPane.remove(index);
+                openEditors.remove(title);
+            }
+
+            if (tabbedPane.getTabCount() == 0) {
+                tabbedPane.add("Welcome", defaultPanel);
+            }
+        });
+
+        panel.add(label);
+        panel.add(closeButton);
+
+        return panel;
+    }
+
+    // 🔥 Save Active Tab
     private void saveFile() {
 
-        if (currentFile == null) {
-            JOptionPane.showMessageDialog(this, "Select a file first!");
+        int index = tabbedPane.getSelectedIndex();
+
+        if (index == -1) return;
+
+        String title = tabbedPane.getTitleAt(index);
+
+        if (title.equals("Welcome")) {
+            JOptionPane.showMessageDialog(this, "No file selected!");
             return;
         }
 
+        JTextArea editor = openEditors.get(title);
+
         try {
-            BufferedWriter writer = new BufferedWriter(new FileWriter(currentFile));
+            BufferedWriter writer = new BufferedWriter(new FileWriter(title));
             editor.write(writer);
             writer.close();
             JOptionPane.showMessageDialog(this, "File saved!");
