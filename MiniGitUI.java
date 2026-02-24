@@ -29,6 +29,8 @@ public class MiniGitUI extends JFrame {
     private JTabbedPane tabbedPane;
     private JPanel defaultPanel;
     private Map<String, JTextArea> openEditors = new HashMap<>();
+    private Map<String, File> openFiles = new HashMap<>();
+    private Map<String, Component> openTabs = new HashMap<>();
 
     public MiniGitUI() {
 
@@ -289,14 +291,27 @@ public class MiniGitUI extends JFrame {
         if (selectedNode == null) return;
 
         FileNode node = (FileNode) selectedNode.getUserObject();
-
         if (node.isFolder) return;
 
+        // 🔥 Build FULL PATH (identity key)
+        StringBuilder fullPath = new StringBuilder();
+        TreeNode[] pathNodes = selectedNode.getPath();
+
+        for (int i = 1; i < pathNodes.length; i++) {
+            DefaultMutableTreeNode n = (DefaultMutableTreeNode) pathNodes[i];
+            FileNode fn = (FileNode) n.getUserObject();
+            fullPath.append(fn.name);
+
+            if (i < pathNodes.length - 1)
+                fullPath.append(File.separator);
+        }
+
+        String fullPathKey = fullPath.toString();
         String fileName = node.name;
 
-        if (openEditors.containsKey(fileName)) {
-            int index = tabbedPane.indexOfTab(fileName);
-            tabbedPane.setSelectedIndex(index);
+        // 🔥 If already open → switch correctly
+        if (openTabs.containsKey(fullPathKey)) {
+            tabbedPane.setSelectedComponent(openTabs.get(fullPathKey));
             return;
         }
 
@@ -306,14 +321,9 @@ public class MiniGitUI extends JFrame {
         }
 
         JTextArea editor = new JTextArea();
-        // editor.setFont(new Font("Consolas", Font.PLAIN, 14));
-        // editor.setCaretColor(Color.WHITE);
-        // editor.setBackground(new Color(30, 30, 30));
-        // editor.setForeground(Color.WHITE);
-
         JScrollPane scrollPane = new JScrollPane(editor);
 
-        File file = new File(fileName);
+        File file = new File(fullPathKey);
 
         try {
             if (file.exists()) {
@@ -328,21 +338,26 @@ public class MiniGitUI extends JFrame {
         tabbedPane.addTab(fileName, scrollPane);
         int index = tabbedPane.indexOfComponent(scrollPane);
 
+        // 🔥 NOW createClosableTab IS USED AGAIN
         tabbedPane.setTabComponentAt(index,
-                createClosableTab(fileName, scrollPane));
+                createClosableTab(fileName, scrollPane, fullPathKey));
 
         tabbedPane.setSelectedComponent(scrollPane);
 
-        openEditors.put(fileName, editor);
+        openEditors.put(fullPathKey, editor);
+        openFiles.put(fullPathKey, file);
+        openTabs.put(fullPathKey, scrollPane);
     }
-
     // 🔥 Closable Tab
-    private JPanel createClosableTab(String title, Component component) {
+    private JPanel createClosableTab(String title,
+                                  Component component,
+                                  String fullPathKey) {
 
         JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
         panel.setOpaque(false);
 
         JLabel label = new JLabel(title);
+
         JButton closeButton = new JButton("✖");
         closeButton.setBorderPainted(false);
         closeButton.setContentAreaFilled(false);
@@ -350,17 +365,13 @@ public class MiniGitUI extends JFrame {
         closeButton.setForeground(Color.RED);
         closeButton.setCursor(new Cursor(Cursor.HAND_CURSOR));
 
-        closeButton.setMargin(new Insets(0, 5, 0, 5));
-        closeButton.setBorder(null);
-
         closeButton.addActionListener(e -> {
 
-            int index = tabbedPane.indexOfComponent(component);
+            tabbedPane.remove(component);
 
-            if (index != -1) {
-                tabbedPane.remove(index);
-                openEditors.remove(title);
-            }
+            openEditors.remove(fullPathKey);
+            openFiles.remove(fullPathKey);
+            openTabs.remove(fullPathKey);
 
             if (tabbedPane.getTabCount() == 0) {
                 tabbedPane.add("Welcome", defaultPanel);
@@ -372,28 +383,50 @@ public class MiniGitUI extends JFrame {
 
         return panel;
     }
-
     // 🔥 Save Active Tab
     private void saveFile() {
 
         int index = tabbedPane.getSelectedIndex();
-
         if (index == -1) return;
 
-        String title = tabbedPane.getTitleAt(index);
+        String tabTitle = tabbedPane.getTitleAt(index);
 
-        if (title.equals("Welcome")) {
+        if (tabTitle.equals("Welcome")) {
             JOptionPane.showMessageDialog(this, "No file selected!");
             return;
         }
 
-        JTextArea editor = openEditors.get(title);
+        Component comp = tabbedPane.getComponentAt(index);
+
+        // 🔥 Find correct fullPathKey by matching component
+        String fullPathKey = null;
+
+        for (Map.Entry<String, JTextArea> entry : openEditors.entrySet()) {
+            JScrollPane sp = (JScrollPane) comp;
+            JTextArea area = entry.getValue();
+
+            if (sp.getViewport().getView() == area) {
+                fullPathKey = entry.getKey();
+                break;
+            }
+        }
+
+        if (fullPathKey == null) return;
+
+        JTextArea editor = openEditors.get(fullPathKey);
+        File file = openFiles.get(fullPathKey);
 
         try {
-            BufferedWriter writer = new BufferedWriter(new FileWriter(title));
+            if (file.getParentFile() != null)
+                file.getParentFile().mkdirs();
+
+            BufferedWriter writer = new BufferedWriter(new FileWriter(file));
             editor.write(writer);
             writer.close();
-            JOptionPane.showMessageDialog(this, "File saved!");
+
+            JOptionPane.showMessageDialog(this,
+                    "File saved at:\n" + file.getPath());
+
         } catch (Exception ex) {
             ex.printStackTrace();
         }
