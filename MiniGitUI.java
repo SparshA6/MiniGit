@@ -25,6 +25,7 @@ public class MiniGitUI extends JFrame {
     private JTree fileTree;
     private DefaultTreeModel treeModel;
 
+    private File repoRoot;
     // 🔥 Tab system
     private JTabbedPane tabbedPane;
     private JPanel defaultPanel;
@@ -97,10 +98,13 @@ public class MiniGitUI extends JFrame {
         toolBar.setFloatable(false);
         toolBar.setBorder(BorderFactory.createEmptyBorder(5,5,5,5));
 
+        JButton openFolderBtn = new JButton("📂 Open Folder");
         JButton newFileBtn = new JButton("📄 New File");
         JButton newFolderBtn = new JButton("📁 New Folder");
         JButton saveBtn = new JButton("💾 Save");
 
+        toolBar.add(openFolderBtn);
+        openFolderBtn.setFocusPainted(false);
         newFileBtn.setFocusPainted(false);
         newFolderBtn.setFocusPainted(false);
         saveBtn.setFocusPainted(false);
@@ -112,6 +116,7 @@ public class MiniGitUI extends JFrame {
         add(toolBar, BorderLayout.NORTH);
         add(splitPane, BorderLayout.CENTER);
 
+        openFolderBtn.addActionListener(e -> openFolder());
         newFileBtn.addActionListener(e -> createFile());
         newFolderBtn.addActionListener(e -> createFolder());
         saveBtn.addActionListener(e -> saveFile());
@@ -121,6 +126,20 @@ public class MiniGitUI extends JFrame {
         addContextMenu();
 
         setVisible(true);
+
+        File defaultRepo = new File("C:\\Mystudymaterial\\minigit\\test");
+
+        if (defaultRepo.exists() && defaultRepo.isDirectory()) {
+            repoRoot = defaultRepo;
+
+            root =
+                    new DefaultMutableTreeNode(
+                            new FileNode(defaultRepo.getName(), true), true);
+
+            treeModel.setRoot(root);
+            loadFolder(root, defaultRepo);
+            treeModel.reload();
+        }
     }
 
     // 🔥 Duplicate Check
@@ -139,6 +158,41 @@ public class MiniGitUI extends JFrame {
         return false;
     }
 
+    private void openFolder() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+        int result = chooser.showOpenDialog(this);
+        if (result != JFileChooser.APPROVE_OPTION)
+            return;
+        File selectedFolder = chooser.getSelectedFile();
+        repoRoot = selectedFolder;
+        DefaultMutableTreeNode root =
+                new DefaultMutableTreeNode(
+                        new FileNode(selectedFolder.getName(), true), true);
+        treeModel.setRoot(root);
+        loadFolder(root, selectedFolder);
+        treeModel.reload();
+    }
+    private void loadFolder(DefaultMutableTreeNode parentNode, File folder) {
+
+        File[] files = folder.listFiles();
+
+        if (files == null) return;
+
+        for (File file : files) {
+
+            DefaultMutableTreeNode newNode =
+                    new DefaultMutableTreeNode(
+                            new FileNode(file.getName(), file.isDirectory()),
+                            file.isDirectory());
+
+            parentNode.add(newNode);
+
+            if (file.isDirectory()) {
+                loadFolder(newNode, file);
+            }
+        }
+    }
     // 🔥 Create File
     private void createFile() {
         createNode(false);
@@ -284,6 +338,10 @@ public class MiniGitUI extends JFrame {
 
     // 🔥 Open File in Tab
     private void openFile() {
+        if (repoRoot == null) {
+            JOptionPane.showMessageDialog(this, "Please open or initialize a repository first.");
+            return;
+        }
 
         DefaultMutableTreeNode selectedNode =
                 (DefaultMutableTreeNode) fileTree.getLastSelectedPathComponent();
@@ -294,16 +352,16 @@ public class MiniGitUI extends JFrame {
         if (node.isFolder) return;
 
         // 🔥 Build FULL PATH (identity key)
-        StringBuilder fullPath = new StringBuilder();
+        StringBuilder fullPath = new StringBuilder(repoRoot.getAbsolutePath());
+
         TreeNode[] pathNodes = selectedNode.getPath();
 
         for (int i = 1; i < pathNodes.length; i++) {
+
             DefaultMutableTreeNode n = (DefaultMutableTreeNode) pathNodes[i];
             FileNode fn = (FileNode) n.getUserObject();
-            fullPath.append(fn.name);
 
-            if (i < pathNodes.length - 1)
-                fullPath.append(File.separator);
+            fullPath.append(File.separator).append(fn.name);
         }
 
         String fullPathKey = fullPath.toString();
@@ -321,6 +379,21 @@ public class MiniGitUI extends JFrame {
         }
 
         JTextArea editor = new JTextArea();
+
+        // Font for code
+        editor.setFont(new Font("Consolas", Font.PLAIN, 15));
+
+        // Colors (VS Code style)
+        //editor.setBackground(new Color(30,30,30));
+        //editor.setForeground(new Color(220,220,220));
+        editor.setCaretColor(Color.BLACK);
+
+        // Spacing
+        editor.setTabSize(4);
+        editor.setLineWrap(false);
+
+        // Padding
+        editor.setBorder(BorderFactory.createEmptyBorder(10,10,10,10));
         JScrollPane scrollPane = new JScrollPane(editor);
 
         File file = new File(fullPathKey);
@@ -343,6 +416,7 @@ public class MiniGitUI extends JFrame {
                 createClosableTab(fileName, scrollPane, fullPathKey));
 
         tabbedPane.setSelectedComponent(scrollPane);
+        editor.requestFocusInWindow();
 
         openEditors.put(fullPathKey, editor);
         openFiles.put(fullPathKey, file);
